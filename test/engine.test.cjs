@@ -290,6 +290,39 @@ test('close rejects a count taken before a concurrent expense and is safe to ret
   assert.equal(app.data.tickets.filter(job=>job.title==='Tutup Kasir').length,1);
 });
 
+test('cashier reports and closing receipts use the opener account, including older sessions with proof',()=>{
+  const app=setup(),first=app.login('kasir'),owner=app.login('admin');
+  app.run('admin.user',{username:'kasir.dua',name:'Nadia',password:'demo-sandi-kasir-dua',roles:['cashier']});
+  const second=app.login('kasir.dua','demo-sandi-kasir-dua');
+  const shift=app.run('shift.open',{opening:100000},{token:first,op:'legacy-opening'});
+  app.run('shift.expense',{value:12000,reason:'Galon · pembelian uji'},{token:second});
+  app.run('shift.close',{id:shift.id,ledgerCount:1,actual:88000},{token:second});
+  const receipt=app.data.tickets.find(job=>job.title==='Tutup Kasir');
+  delete app.data.shifts[0].openedById;
+  delete receipt.shiftId;
+  const list=(token)=>app.request('/api/cash-sessions',{token}).body;
+  const detail=(token,id=shift.id)=>app.request('/api/cash-sessions',{token,query:{id}});
+  assert.deepEqual(list(first).rows.map(row=>row.id),[shift.id]);
+  assert.deepEqual(list(second).rows,[]);
+  assert.equal(detail(second).status,404);
+  assert.equal(detail(undefined).status,401);
+  assert.equal(detail(owner).status,403);
+  assert.equal(detail(app.login('crew')).status,403);
+  const report=detail(first).body;
+  assert.deepEqual([report.opening,report.expense,report.expected,report.actual,report.difference],[100000,12000,88000,88000,0]);
+  assert.deepEqual(report.expenses.map(entry=>[entry.note,entry.value,entry.ts]),[['Galon · pembelian uji',-12000,ts]]);
+  assert.equal(app.view(second).shifts.some(item=>item.id===shift.id),false);
+  assert.equal(app.view(second).tickets.some(job=>job.id===receipt.id),false);
+  assert.equal(app.command('ticket.claim',{id:receipt.id,device:'other-device'},{token:second}).status,404);
+  assert.equal(app.view(owner).tickets.some(job=>job.id===receipt.id),true);
+  app.run('ticket.claim',{id:receipt.id,device:'owner-device'},{token:first});
+  delete app.data.operations['legacy-opening'];
+  assert.equal(detail(first).status,200);
+  app.data.shifts.push({id:'shift-legacy',by:'Nadia',opening:0,actual:0,status:'closed',created:ts,closed:ts});
+  assert.equal(detail(first,'shift-legacy').status,404);
+  assert.equal(detail(second,'shift-legacy').status,404);
+});
+
 test('pending tickets survive high volume and a questioned print can be resolved once',()=>{
   const app=setup();app.run('shift.open',{opening:0});
   app.run('order.send',{id:'large-fifo-order',lines:[drink]});

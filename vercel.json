@@ -4,7 +4,7 @@
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
   "rewrites": [
-    {"source": "/api/:op(info|login|logout|state|action|customer|report|records|replica|replica-upload)", "destination": "/api/maison?_maisonRoute=:op"},
+    {"source": "/api/:op(info|login|logout|state|action|customer|report|records|cash-sessions|replica|replica-upload)", "destination": "/api/maison?_maisonRoute=:op"},
     {"source": "/api/attendance/:id", "destination": "/api/maison?_maisonRoute=attendance/:id"}
   ],
   "headers": [

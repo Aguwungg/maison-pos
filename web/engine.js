@@ -111,6 +111,27 @@
     assert(shift,'Buka laci kasir terlebih dahulu.',409);
     return shift;
   };
+  function legacyShiftOwners(data) {
+    const owners=new Map();
+    if(data.shifts.some(shift=>!shift.openedById)) {
+      for(const op of Object.values(data.operations)) {
+        if(op.type==='shift.open'&&op.result?.value?.id)owners.set(op.result.value.id,op.userId);
+      }
+    }
+    return owners;
+  }
+  const ownsShift=(shift,user,legacyOwners)=>(shift.openedById||legacyOwners.get(shift.id))===user.id;
+  function canReadTicket(data,user,job,legacyOwners) {
+    if(read(user)||(!job.shiftId&&!/^(Salinan · )?Tutup Kasir$/.test(job.title)))return true;
+    const shiftId=job.shiftId||job.content?.[0]?.match(/^Sesi (shift-\d+)$/)?.[1];
+    const shift=data.shifts.find(entry=>entry.id===shiftId);
+    return Boolean(shift&&ownsShift(shift,user,legacyOwners));
+  }
+  function printJob(data,user,id) {
+    const job=lookup(data.tickets,id,'Cetakan');
+    assert(canReadTicket(data,user,job,legacyShiftOwners(data)),'Cetakan tidak ditemukan.',404);
+    return job;
+  }
   function addLedger(data,shift,kind,method,value,ts,user,ref,note) {
     if (value) data.ledger.push({shiftId:shift.id,kind,method,value,ts,user:user.name,ref,note});
   }
@@ -254,9 +275,10 @@
     return [...recorded].map(([id,qty])=>({id,qty:Math.min(qty,sold.get(id))}));
   }
   const needsPrintReview=(job,ts)=>['failed','unknown'].includes(job.status)||job.status==='sending'&&ts-job.claimed>30000;
-  function pendingPrints(data) {
+  function pendingPrints(data,user,legacyOwners) {
     const waiting=[],terminal=[];
     for(const job of data.tickets) {
+      if(!canReadTicket(data,user,job,legacyOwners))continue;
       if(['queued','sending','failed','unknown'].includes(job.status))waiting.push(job);
       else if(terminal.length<160)terminal.push(job);
     }
@@ -298,11 +320,15 @@
       });
     }
     if(inventory) result.stock=data.stock.slice(0,300);
-    if(cashier) Object.assign(result, {
-      orders:[...data.orders.filter(entry=>['draft','sent'].includes(entry.status)),...data.orders.filter(entry=>!['draft','sent'].includes(entry.status)&&dateAt(entry.closed||entry.updated,data.settings.timezone)===day).slice(-300)],
-      reservations:data.reservations.filter(entry=>entry.status==='booked'||dateAt(entry.closed||entry.created,data.settings.timezone)===day).slice(-250),
-      shifts:data.shifts.slice(-30).map(shift=>cashSummary(data,shift)),tickets:pendingPrints(data),discounts:data.discounts,
-    });
+    if(cashier) {
+      const legacyOwners=legacyShiftOwners(data);
+      Object.assign(result, {
+        orders:[...data.orders.filter(entry=>['draft','sent'].includes(entry.status)),...data.orders.filter(entry=>!['draft','sent'].includes(entry.status)&&dateAt(entry.closed||entry.updated,data.settings.timezone)===day).slice(-300)],
+        reservations:data.reservations.filter(entry=>entry.status==='booked'||dateAt(entry.closed||entry.created,data.settings.timezone)===day).slice(-250),
+        shifts:data.shifts.filter(shift=>manager||shift.status==='open'||ownsShift(shift,user,legacyOwners)).slice(-30).map(shift=>cashSummary(data,shift)),
+        tickets:pendingPrints(data,user,legacyOwners),discounts:data.discounts,
+      });
+    }
     if(manager) Object.assign(result,{users:data.users.map(publicUser),audit:data.audit.slice(0,100)});
     return result;
   }
@@ -312,7 +338,7 @@
     switch(type) {
       case 'shift.open': {
         only('cashier'); assert(!data.shifts.some(shift=>shift.status==='open'),'Laci sudah dibuka di tablet lain.',409);
-        const shift={id:`shift-${++data.sequences.shift}`,opening:amount(b.opening),status:'open',created:ts,by:user.name};
+        const shift={id:`shift-${++data.sequences.shift}`,opening:amount(b.opening),status:'open',created:ts,by:user.name,openedById:user.id};
         data.shifts.push(shift);return shift;
       }
       case 'shift.expense': {
@@ -325,12 +351,13 @@
         assert(b.ledgerCount===cashSummary(data,shift).ledgerCount,'Ada transaksi atau pengeluaran baru. Buka ulang layar tutup kasir dan cocokkan uang laci.',409);
         shift.actual=amount(b.actual);shift.status='closed';shift.closed=ts;shift.closedBy=user.name;
         const result=cashSummary(data,shift);
-        ticket(data,null,'cashier','Tutup Kasir',[
+        const receipt=ticket(data,null,'cashier','Tutup Kasir',[
           `Sesi ${shift.id}`,`Kasir: ${user.name}`,'',`Modal awal ${formatMoney(shift.opening)}`,
           ...methods.map(method=>`${method} ${formatMoney(result.totals[method])}`),
           `Pengeluaran ${formatMoney(result.expense)}`,...result.expenses.map(expense=>`${expense.note} ${formatMoney(-expense.value)}`),
           `Kas semestinya ${formatMoney(result.expected)}`,`Uang aktual ${formatMoney(result.actual)}`,`Selisih ${formatMoney(result.difference)}`,
         ],ts);
+        receipt.shiftId=shift.id;
         return result;
       }
       case 'order.save':
@@ -573,25 +600,25 @@
         return attendanceInfo(entry,data,false);
       }
       case 'ticket.claim': {
-        only('cashier');const job=lookup(data.tickets,b.id,'Cetakan');
+        only('cashier');const job=printJob(data,user,b.id);
         assert(job.status==='queued','Cetakan sudah diproses atau perlu ditinjau.',409);
         assert(refPattern.test(b.device||''),'ID pencetak tidak valid.');
         job.status='sending';job.device=b.device;job.claimed=ts;return job;
       }
       case 'ticket.finish': {
-        only('cashier');const job=lookup(data.tickets,b.id,'Cetakan');
+        only('cashier');const job=printJob(data,user,b.id);
         assert(job.status==='sending'&&job.device===b.device,'Tugas cetak sedang ditangani perangkat lain.',409);
         assert(['printed','failed','unknown'].includes(b.status),'Status cetak tidak valid.');
         job.status=b.status;job.finished=ts;job.error=clean(b.error,180);return job;
       }
       case 'ticket.review': {
-        only('cashier');const job=lookup(data.tickets,b.id,'Cetakan');
+        only('cashier');const job=printJob(data,user,b.id);
         assert(needsPrintReview(job,ts),'Cetakan masih menunggu atau sudah ditinjau.',409);
         Object.assign(job,{status:'printed',verifiedBy:user.name,finished:ts,error:''});
         return job;
       }
       case 'ticket.copy': {
-        only('cashier');const job=lookup(data.tickets,b.id,'Cetakan');
+        only('cashier');const job=printJob(data,user,b.id);
         assert(['printed','reviewed'].includes(job.status)||needsPrintReview(job,ts),'Cetakan masih dalam antrean. Tunggu atau periksa printer.',409);
         const originalId=job.originalId||job.id;
         const unresolved=data.tickets.some(entry=>entry.id!==job.id&&(entry.originalId||entry.id)===originalId&&['queued','sending','failed','unknown'].includes(entry.status));
@@ -599,6 +626,7 @@
         if(needsPrintReview(job,ts))job.status='reviewed';
         const duplicate=ticket(data,{id:job.orderId},job.destination,`Salinan · ${job.title.replace(/^Salinan · /,'')}`,job.content,ts);
         duplicate.originalId=originalId;
+        if(job.shiftId)duplicate.shiftId=job.shiftId;
         return duplicate;
       }
       default: fail(404,'Tindakan tidak ditemukan.');
@@ -678,6 +706,20 @@
         const orders=original.orders.filter(entry=>entry.phone===tel&&['paid','refunded'].includes(entry.status)).reverse();
         return {status:200,body:{visits:orders.filter(entry=>entry.status==='paid').length,name:orders[0]?.customer||'',last:orders[0]?.closed||null}};
       }
+      if(method==='GET'&&path==='/api/cash-sessions') {
+        assert(!config.cloud&&effectiveRoles(user).includes('cashier'),'Akses laporan kasir tidak tersedia.',403);
+        const legacyOwners=legacyShiftOwners(original);
+        const closed=original.shifts.filter(shift=>shift.status==='closed'&&ownsShift(shift,user,legacyOwners));
+        const {id,offset:pageOffset}=req.query||{};
+        if(id!==undefined)return {status:200,body:cashSummary(original,lookup(closed,id,'Sesi kasir'))};
+        const offset=Number(pageOffset??0);
+        assert(Number.isSafeInteger(offset)&&offset>=0,'Halaman tidak valid.');
+        const rows=closed.reverse().slice(offset,offset+60).map(shift=>{
+          const {id,created,closed,totals,expense,actual,difference}=cashSummary(original,shift);
+          return {id,created,closed,totals,expense,actual,difference};
+        });
+        return {status:200,body:{offset,rows,total:closed.length}};
+      }
       if(method==='GET'&&path==='/api/records') {
         assert(read(user),'Riwayat seluruh outlet hanya untuk Owner dan Admin Operasional.',403);
         const {kind,from,to}=req.query||{};
@@ -721,6 +763,11 @@
         return {status:200,body:{...previous.result,duplicate:true}};
       }
       const data=copy(original);
+      const legacyOwners=legacyShiftOwners(data);
+      for(const shift of data.shifts) {
+        const openedById=legacyOwners.get(shift.id);
+        if(!shift.openedById&&openedById)shift.openedById=openedById;
+      }
       const value=runAction(data,user,b.type,b.payload||{},now,platform);
       data.revision++;
       const result={value,revision:data.revision};

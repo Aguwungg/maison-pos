@@ -51,6 +51,14 @@ test('operations setup → split sale → cash close → owner report survives s
     const closed=(await action(cashier,'shift.close',{id:shift.id,ledgerCount:after.ledgerCount,actual:308000})).value;
     assert.deepEqual([closed.expected,closed.actual,closed.difference],[308000,308000,0]);
     await server.stop();server=await serve(database);
+    const cashHistory=await request('/api/cash-sessions',{token:cashier});
+    assert.deepEqual(cashHistory.rows.map(item=>item.id),[shift.id]);
+    assert.equal(cashHistory.rows[0].expenses,undefined);
+    const detailRoute=`/api/cash-sessions?${new URLSearchParams({id:shift.id})}`;
+    assert.deepEqual((await request(detailRoute,{token:cashier})).expenses.map(item=>[item.note,item.value]),[['Galon dari laci',-12000]]);
+    const otherCashier=(await login('kasir')).token;
+    assert.deepEqual((await request('/api/cash-sessions',{token:otherCashier})).rows,[]);
+    await request(detailRoute,{token:otherCashier,status:404});
     const day=dateAt(closed.closed,'Asia/Jakarta'),range=new URLSearchParams({from:day,to:day});
     const viewed=await request(`/api/report?${range}`,{token:owner});
     assert.deepEqual([viewed.sales,viewed.refunds,viewed.net,viewed.count],[55000,0,55000,1]);

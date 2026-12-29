@@ -33,7 +33,15 @@
   const empty=(title,detail,icon='orders')=>`<div class="empty"><div class="empty-icon">${sv(icon)}</div><b>${title}</b>${detail?`<p>${detail}</p>`:''}</div>`;
   const pill=(value,style='')=>`<span class="pill ${style}">${html(value)}</span>`;
   const pageHead=(title,detail,extra='')=>`<header class="page-head"><div><h1>${title}</h1>${detail?`<p>${detail}</p>`:''}</div>${extra?`<div class="row wrap">${extra}</div>`:''}</header>`;
-  const table=(head,rows,detail='Belum ada data.')=>`<div class="table-wrap" tabindex="0"><table><thead><tr>${head.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${head.length}">${empty(detail,'')}</td></tr>`}</tbody></table></div>`;
+  function table(head,rows,detail='Belum ada data.',cards=false){
+    const headings=head.map(label=>`<th scope="col" role="columnheader">${label}</th>`).join('');
+    const entries=rows.map(row=>`<tr role="row">${row.map((cell,index)=>{
+      const label=head[index];
+      if(!cards)return `<td>${cell}</td>`;
+      return label?`<td role="cell"><span class="card-label" aria-hidden="true">${label}</span><div class="card-value">${cell}</div></td>`:`<td role="cell" class="card-actions">${cell}</td>`;
+    }).join('')}</tr>`).join('');
+    return `<div class="table-wrap${cards?' table-cards':''}" tabindex="0"><table role="table"><thead role="rowgroup"><tr role="row">${headings}</tr></thead><tbody role="rowgroup">${entries||`<tr role="row"><td role="cell" colspan="${head.length}">${empty(detail,'')}</td></tr>`}</tbody></table></div>`;
+  }
   const metric=(label,value)=>`<div class="panel metric"><span class="muted small">${label}</span><span class="value">${value}</span></div>`;
   const nameOf=(id)=>state?.staff?.find(user=>user.id===id)?.name||state?.users?.find(user=>user.id===id)?.name||id;
   function currentRoles(){
@@ -46,6 +54,7 @@
   const canReview=()=>isOwner()||canOperate();
   const has=(...roles)=>state&&(canReview()||roles.some(role=>currentRoles().includes(role)));
   const canCash=()=>!isOwner()&&!info.cloud&&has('cashier');
+  const canSeeCashReport=()=>!info.cloud&&currentRoles().includes('cashier');
   const canStock=()=>!isOwner()&&!info.cloud&&has('stock');
   const brandLogo=(className='')=>`<img class="${className}" src="/maison-logo.jpg" alt="Maison De L’Union" width="150" height="150">`;
   const roleLabels={admin:'Owner',operations:'Admin Operasional',cashier:'Kasir',crew:'Crew',stock:'Inventori'};
@@ -59,7 +68,7 @@
   const station={cashier:'Kasir',bar:'Bar',co:'CO',pizza:'Pizza Maker'};
   const statusLabels={draft:'Draft',sent:'Dikirim',paid:'Lunas',cancelled:'Batal',refunded:'Refund',booked:'Aktif',completed:'Selesai',requested:'Menunggu rekan',confirmed:'Menunggu admin',approved:'Disetujui',rejected:'Ditolak',queued:'Antrean',sending:'Mengirim',printed:'Data dikirim',failed:'Gagal',unknown:'Perlu diperiksa',reviewed:'Ditinjau'};
   const labels=['Tunai','QRIS','Debit'];
-  const tabs=[['overview','Ringkasan','overview','operations'],['pos','Kasir','cart','cashier'],['orders','Pesanan','orders','cashier'],['reservations','Reservasi','calendar','cashier'],['stock','Inventori','boxes','stock'],['attendance','Absensi','clock','crew','operations'],['reports','Laporan','chart','operations'],['settings','Pengaturan','gear','operations']];
+  const tabs=[['overview','Ringkasan','overview','operations'],['pos','Kasir','cart','cashier'],['orders','Pesanan','orders','cashier'],['reservations','Reservasi','calendar','cashier'],['cash-report','Laporan Kasir','chart','cashier'],['stock','Inventori','boxes','stock'],['attendance','Absensi','clock','crew','operations'],['reports','Laporan','chart','operations'],['settings','Pengaturan','gear','operations']];
   const formatDate=(time,options={dateStyle:'medium'})=>time?new Intl.DateTimeFormat('id-ID',{timeZone:info.timezone||'Asia/Jakarta',...options}).format(time):'—';
   const clock=(time)=>formatDate(time,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const deviceBridge=globalThis.MaisonDevice;
@@ -123,7 +132,7 @@
     if(online&&draftChanged&&!draftConflict&&!saveJob)scheduleSave();
     if(online)sendToPrinters();
   }
-  function visibleTabs(){return tabs.filter(([page,,, ...permissions])=>has(...permissions)&&(page!=='pos'||canCash())&&(!info.cloud||canReview()||page==='attendance'));}
+  function visibleTabs(){return tabs.filter(([page,,, ...permissions])=>has(...permissions)&&(page!=='pos'||canCash())&&(page!=='cash-report'||canSeeCashReport())&&(!info.cloud||canReview()||page==='attendance'));}
   function landing(){return visibleTabs()[0]?.[0]||'attendance';}
   function typing(){return /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||'');}
   function setLive(){const live=document.querySelector('#connection');if(live){live.classList.toggle('off',!online);live.textContent=online?'Terhubung':'Mode draft lokal';}}
@@ -230,7 +239,7 @@
   }
   function renderPage(){
     switch(current){
-      case 'overview':return overviewPage();case 'pos':return posPage();case 'orders':return ordersPage();case 'reservations':return reservationsPage();case 'stock':return stockPage();case 'attendance':return attendancePage();case 'reports':return reportsPage();case 'settings':return settingsPage();default:return '';
+      case 'overview':return overviewPage();case 'pos':return posPage();case 'orders':return ordersPage();case 'reservations':return reservationsPage();case 'cash-report':return cashReportPage();case 'stock':return stockPage();case 'attendance':return attendancePage();case 'reports':return reportsPage();case 'settings':return settingsPage();default:return '';
     }
   }
   function overviewPage(){
@@ -307,10 +316,10 @@
   function historyTools(kind){
     if(!canReview())return '';
     const history=histories[kind],[from,to]=history?[history.from,history.to]:reportDates('month');
-    return `<form class="toolbar" id="records-filter" data-kind="${kind}">${field('Dari','from','date',from,'required')}${field('Sampai','to','date',to,'required')}<button class="btn" type="submit">Lihat riwayat</button>${history?button('Kembali ke catatan terkini','records-clear',{attrs:`data-id="${kind}"`}):''}</form>`;
+    return `<form class="toolbar date-toolbar" id="records-filter" data-kind="${kind}">${field('Dari','from','date',from,'required')}${field('Sampai','to','date',to,'required')}<button class="btn" type="submit">Lihat riwayat</button>${history?button('Kembali ke catatan terkini','records-clear',{attrs:`data-id="${kind}"`}):''}</form>`;
   }
   function historyNavigation(kind){
-    const history=histories[kind];if(!history)return '';
+    const history=histories[kind];if(!history?.rows)return '';
     const {total,offset,rows}=history;
     return `<div class="toolbar history-nav"><span class="muted small">${total?`${offset+1}–${offset+rows.length} dari ${total} catatan`:'0 catatan'}</span>${offset?button('Sebelumnya','records-page',{attrs:`data-id="${kind}" data-offset="${Math.max(0,offset-60)}"`}):''}${offset+rows.length<total?button('Berikutnya','records-page',{attrs:`data-id="${kind}" data-offset="${offset+60}"`}):''}</div>`;
   }
@@ -321,6 +330,28 @@
     if(session!==token)return;
     histories[kind]=result;renderApp();
   }
+  async function loadCashSessions(offset=0){
+    const session=token;
+    try {
+      const result=await request(`/api/cash-sessions?${new URLSearchParams({offset})}`);
+      if(token!==session||current!=='cash-report')return;
+      histories.cash=result;
+    }catch(error){
+      if(error.sessionChanged||token!==session||current!=='cash-report')return;
+      histories.cash={error:error.message};
+    }
+    renderApp();
+  }
+  function cashReportPage(){
+    const history=histories.cash;
+    let content='<p class="muted" role="status">Memuat sesi laci…</p>';
+    if(history?.error)content=`<p class="modal-error" role="alert">${html(history.error)}</p>`;
+    if(history?.rows)content=table(['Sesi ditutup','Tunai','QRIS','Debit','Pengeluaran','Uang aktual','Selisih',''],history.rows.map(shift=>[
+      formatDate(shift.closed,{dateStyle:'short',timeStyle:'short'}),rp(shift.totals.Tunai),rp(shift.totals.QRIS),rp(shift.totals.Debit),rp(shift.expense),rp(shift.actual),rp(shift.difference),
+      button('Detail sesi','cash-report-detail',{attrs:`data-id="${html(shift.id)}"`}),
+    ]),'Belum ada sesi laci yang kamu buka dan sudah ditutup.',true)+historyNavigation('cash');
+    return `<section class="page">${pageHead('Laporan Kasir','Riwayat sesi laci yang kamu buka dan sudah ditutup.',button('Muat ulang','cash-report-refresh',{icon:'refresh'}))}${content}</section>`;
+  }
   function ordersPage(){
     const items=histories.orders?.rows||[...(state.orders||[])].sort((a,b)=>b.updated-a.updated);
     const drafts=canCash()?Object.values(localDrafts()).sort((a,b)=>b.localUpdated-a.localUpdated):[];
@@ -328,14 +359,14 @@
     return `<section class="page">${pageHead('Pesanan',canCash()?'Lihat draft bersama, pesanan aktif, dan transaksi hari ini.':'Pantau transaksi dan pesanan yang sedang dikerjakan.',canCash()?button('Pesanan baru','new-order',{icon:'plus',style:'primary'}):'')}${historyTools('orders')}${table(['Nomor','Meja / pelanggan','Status','Kasir','Total',''],items.map(item=>[
       `<strong>#${item.number}</strong><br><span class="small muted">${formatDate(item.updated,{dateStyle:'short',timeStyle:'short'})}</span>`,`${html(item.table)}${item.customer?`<br><span class="small muted">${html(item.customer)}</span>`:''}`,pill(statusLabels[item.status],['cancelled','refunded'].includes(item.status)?'bad':''),html(item.by),rp(item.total),
       canCash()&&['draft','sent'].includes(item.status)?button('Buka','open-order',{attrs:`data-id="${html(item.id)}"`}):button('Detail','order-detail',{attrs:`data-id="${html(item.id)}"`}),
-    ]),'Belum ada pesanan')}${historyNavigation('orders')}${local}</section>`;
+    ]),'Belum ada pesanan',true)}${historyNavigation('orders')}${local}</section>`;
   }
   function reservationsPage(){
     const items=histories.reservations?.rows||[...(state.reservations||[])].sort((a,b)=>b.created-a.created);
     return `<section class="page">${pageHead('Reservasi',canCash()?'Kelola pesanan, pelanggan, dan DP.':'Lihat reservasi, pelanggan, dan DP.',canCash()?button('Reservasi baru','new-booking',{icon:'plus',style:'primary'}):'')}${historyTools('reservations')}${table(['Pelanggan','Waktu','Meja','DP','Status',''],items.map(item=>[
       `<b>${html(item.customer)}</b><br><span class="muted small">${html(item.phone)}</span>`,`${html(item.date)} ${html(item.time)}`,html(item.table||'—'),`${rp(item.deposit)} <span class="small muted">${html(item.method)}</span>`,pill(statusLabels[item.status],item.status==='cancelled'?'bad':''),
       canCash()&&item.status==='booked'?`<div class="row wrap">${button('Buka pesanan','booking-open',{attrs:`data-id="${html(item.id)}"`})}${button('Batalkan','booking-cancel',{style:'danger',attrs:`data-id="${html(item.id)}"`})}</div>`:button('Detail','booking-detail',{attrs:`data-id="${html(item.id)}"`}),
-    ]),'Belum ada reservasi')}${historyNavigation('reservations')}</section>`;
+    ]),'Belum ada reservasi',true)}${historyNavigation('reservations')}</section>`;
   }
   function stockPage(){
     const items=(state.products||[]).filter(item=>item.track),low=items.filter(item=>item.stock<=item.minimum).length;
@@ -373,7 +404,7 @@
   function reportsPage(){
     const result=reportData,[from,to]=result?[result.from,result.to]:reportDates('today');
     return `<section class="page">${pageHead('Laporan','Penjualan per produk dan ringkasan laci kasir.',result?button('Unduh CSV','report-export',{icon:'download'}):'')}
-      <form class="toolbar" id="report-filter">${field('Dari','from','date',from,'required')}${field('Sampai','to','date',to,'required')}<button class="btn primary" type="submit">Tampilkan</button>${['today','week','month'].map((id,i)=>button(['Hari ini','7 hari','Bulan ini'][i],'report-range',{attrs:`data-id="${id}"`})).join('')}</form>
+      <form class="toolbar date-toolbar" id="report-filter">${field('Dari','from','date',from,'required')}${field('Sampai','to','date',to,'required')}<button class="btn primary" type="submit">Tampilkan</button>${['today','week','month'].map((id,i)=>button(['Hari ini','7 hari','Bulan ini'][i],'report-range',{attrs:`data-id="${id}"`})).join('')}</form>
       ${result?`<div class="metric-grid">${metric('Penjualan',rp(result.sales))}${metric('Refund',rp(result.refunds))}${metric('Omzet bersih',rp(result.net))}${metric('Transaksi',result.count)}</div>${table(['Produk','Jumlah terjual','Jumlah refund','Omzet bersih'],result.products.map(item=>[html(item.name),item.qty,item.returned,rp(item.total)]),'Belum ada penjualan pada periode ini')}<div class="spacer"></div><h2>Tutup kasir</h2><div class="spacer"></div>${table(['Sesi','Modal','Tunai','QRIS','Debit','Pengeluaran','Uang aktual','Selisih',''],result.shifts.map(shift=>[formatDate(shift.closed||shift.created,{dateStyle:'short',timeStyle:'short'}),rp(shift.opening),rp(shift.totals.Tunai),rp(shift.totals.QRIS),rp(shift.totals.Debit),rp(shift.expense),shift.actual===undefined?'—':rp(shift.actual),shift.difference===null?'—':rp(shift.difference),button('Detail','shift-detail',{attrs:`data-id="${html(shift.id)}"`})]),'Belum ada sesi dalam periode ini')}`:empty('Pilih periode laporan','Pilih rentang tanggal dan tekan Tampilkan.','chart')}</section>`;
   }
   function settingsPage(){
@@ -443,7 +474,10 @@
     const shift=snapshot||openShift();
     if(!shift&&!canCash()){showModal('Laci kasir',empty('Belum ada sesi kasir',''));return;}
     if(!shift){showModal('Buka laci kasir',moneyField('Modal awal tunai','opening',0),async form=>{await dispatch('shift.open',{opening:Number(form.get('opening'))},'Laci dibuka.');},{submit:'Buka laci'});return;}
-    showModal('Laci kasir',`<div class="metric-grid">${metric('Modal awal',rp(shift.opening))}${metric('Kas semestinya',rp(shift.expected))}${metric('Pengeluaran',rp(shift.expense))}</div>${shift.actual!==undefined?`<div class="row between"><span>Uang aktual ${rp(shift.actual)}</span><strong>Selisih ${rp(shift.difference)}</strong></div>`:''}${table(['Cara bayar','Total bersih'],labels.map(label=>[label,rp(shift.totals[label])]))}${shift.expenses.length?table(['Pengeluaran','Nominal','Oleh'],shift.expenses.map(item=>[html(item.note),rp(-item.value),html(item.user)])):''}${canCash()&&!snapshot?`<div class="row wrap">${button('Catat pengeluaran','cash-expense',{icon:'wallet'})}${button('Tutup kasir','cash-close',{style:'primary'})}</div>`:''}`);
+    const dateTime={dateStyle:'short',timeStyle:'short'};
+    const metadata=`Dibuka ${formatDate(shift.created,dateTime)} oleh ${html(shift.by)}${shift.closed?`<br>Ditutup ${formatDate(shift.closed,dateTime)} oleh ${html(shift.closedBy)}`:''}`;
+    const expenses=table(['Waktu','Keperluan','Nominal','Dicatat oleh'],shift.expenses.map(item=>[formatDate(item.ts,dateTime),html(item.note),rp(-item.value),html(item.user)]),'Belum ada pengeluaran.',true);
+    showModal(snapshot?'Detail sesi laci':'Laci kasir',`<div class="metric-grid">${metric('Modal awal',rp(shift.opening))}${metric('Kas semestinya',rp(shift.expected))}${metric('Pengeluaran',rp(shift.expense))}</div>${shift.actual!==undefined?`<div class="row between wrap"><span>Uang aktual ${rp(shift.actual)}</span><strong>Selisih ${rp(shift.difference)}</strong></div>`:''}${table(['Cara bayar','Total bersih'],labels.map(label=>[label,rp(shift.totals[label])]))}<h3>Rincian pengeluaran</h3>${expenses}${canCash()&&!snapshot?`<div class="row wrap">${button('Catat pengeluaran','cash-expense',{icon:'wallet'})}${button('Tutup kasir','cash-close',{style:'primary'})}</div>`:''}`,null,{detail:metadata});
   }
   async function sendCurrent(){
     await flushDraft();
@@ -675,18 +709,30 @@
           modal.close();current=key;cartOpen=false;renderApp();
           window.scrollTo(0,0);document.querySelector('#page-main')?.focus({preventScroll:true});
           if(key==='reports'&&!reportData&&online)await loadReport(...reportDates('today'));
+          if(key==='cash-report')await loadCashSessions();
           break;
         case 'logout':await logout();break;
         case 'section':section=key;renderApp();break;
         case 'records-clear':delete histories[key];renderApp();break;
-        case 'records-page':{const record=histories[key];if(record)await loadRecords(key,record.from,record.to,Number(node.dataset.offset));break;}
+        case 'records-page':{
+          const record=histories[key],offset=Number(node.dataset.offset);
+          if(key==='cash')await loadCashSessions(offset);
+          else if(record)await loadRecords(key,record.from,record.to,offset);
+          break;
+        }
         case 'legacy-ops-setup':showModal('Aktivasi Admin Operasional',field('Kata sandi baru','password','password','','required minlength="10"'),async form=>{const result=await request('/api/setup-operations','POST',{password:form.get('password')});await refresh(false);renderApp();toast(`Akun ${result.username} sudah aktif.`);});break;
         case 'category':category=key;renderApp();break;
         case 'toggle-cart':cartOpen=!cartOpen;syncCartPanel(true);break;
         case 'new-order':await newOrder();break;
         case 'notifications':showModal('Notifikasi',state.notifications.length?`<ul class="notice-list">${state.notifications.map(notice=>`<li>${html(notice.text)}<br><span class="small muted">${formatDate(notice.ts,{dateStyle:'short',timeStyle:'short'})}</span></li>`).join('')}</ul>`:empty('Belum ada notifikasi','','bell'));break;
         case 'shift':cashDialog();break;
-        case 'shift-detail':cashDialog(reportData?.shifts.find(shift=>shift.id===key));break;
+        case 'shift-detail':{const shift=reportData?.shifts.find(entry=>entry.id===key);if(shift)cashDialog(shift);break;}
+        case 'cash-report-refresh':await loadCashSessions();break;
+        case 'cash-report-detail':{
+          const shift=await request(`/api/cash-sessions?${new URLSearchParams({id:key})}`);
+          if(current==='cash-report')cashDialog(shift);
+          break;
+        }
         case 'cash-expense':showModal('Pengeluaran laci',`${select('Jenis pengeluaran','kind',[['Es batu','Es batu'],['Galon','Galon'],['Lainnya','Lainnya']])}${moneyField('Nominal','value')}${field('Keterangan','note')}`,async form=>{await dispatch('shift.expense',{value:Number(form.get('value')),reason:[form.get('kind'),form.get('note')].filter(Boolean).join(' · ')},'Pengeluaran dicatat.');});break;
         case 'cash-close':{
           await refresh(false);const shift=openShift();

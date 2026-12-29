@@ -17,7 +17,7 @@ Data demo tersimpan di `data/demo.sqlite`. Gunakan `MAISON_DATA` dengan jalur ya
 | --- | --- |
 | Owner | Lihat ringkasan, laporan, pesanan dan pembayaran, reservasi, stok, absensi dan foto, akun, serta log audit seluruh outlet. Filter tanggal membuka riwayat lama. Akun Owner memiliki akses baca saja. |
 | Admin Operasional | Kelola akun staf dan peran, kasir, produk, harga, diskon, stok, jadwal, koreksi absensi, persetujuan lembur, printer, dan laporan. Dapat melihat foto absensi dan log audit. |
-| Kasir | Alur kasir, pesanan, reservasi, DP, pembayaran, pembatalan, refund, pengeluaran dan tutup laci, serta tiket. Akun ini hanya memiliki peran Kasir. |
+| Kasir | Alur kasir, pesanan, reservasi, DP, pembayaran, pembatalan, refund, pengeluaran dan tutup laci, serta tiket. Menu **Laporan Kasir** membuka kembali sesi laci yang dibuka akun ini dan sudah ditutup, termasuk rincian pengeluaran. |
 | Inventori | Stok produk dan pergerakan stok. |
 | Crew | Jam kerja dan absensi akun sendiri. |
 

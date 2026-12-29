@@ -97,7 +97,7 @@ async function workflow(){
     await click('[name=cashier]');await submit();await closed();
     await click('[data-act=logout]');await until('document.querySelectorAll(".demo-account").length===5');
     await click('.demo-manual summary');await set('#login [name=username]','kasir.browser');await set('#login [name=password]','BrowserWorkflow2026');await submit('#login');await heading('Kasir');
-    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".nav [data-id]"),node=>node.dataset.id)'),['pos','orders','reservations']);
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".nav [data-id]"),node=>node.dataset.id)'),['pos','orders','reservations','cash-report']);
     await screen(390,844,true);await fits(390,'Kasir');
     await hit('[data-act=shift]');await set('[name=opening]','300000');await submit();await closed();
     await set('#catalog-search','Kopi Uji Browser');
@@ -123,6 +123,15 @@ async function workflow(){
     await set('[name=actual]','308000');await submit();await closed();
     await until('document.querySelector("#toast").textContent.includes("Selisih Rp0")');
     await screen(1440,920);
+    await click('.nav [data-id=cash-report]');await heading('Laporan Kasir');
+    await screen(390,844,true);await fits(390,'Laporan Kasir');
+    await until('Boolean(document.querySelector("[data-act=cash-report-detail]"))');
+    await hit('[data-act=cash-report-detail]');
+    await until('document.querySelector("#modal").textContent.includes("Galon · Pembelian uji")');
+    assert.ok(await evaluate('document.querySelector("#modal").textContent.includes("Rp308.000")'));
+    assert.equal(await evaluate('Boolean(document.querySelector("#modal [data-act=cash-expense]"))'),false);
+    await click('#modal [data-act=close]');await screen(1440,920);
+    await click('.nav [data-id=pos]');await heading('Kasir');
     await set('#order-phone','081234567890');
     await evaluate(`(()=>{const original=window.fetch;window.fetch=(url,options)=>{
       if(!String(url).startsWith('/api/customer?'))return original(url,options);
@@ -149,6 +158,21 @@ async function workflow(){
     for(const [width,height,mobile] of [[320,568,true],[390,844,true],[844,390,true],[768,1024,true],[1024,768,true],[1366,768,false],[1920,1080,false]]){
       await screen(width,height,mobile);await fits(width,'Laporan Owner');
     }
+    await click('.nav [data-id=orders]');await heading('Pesanan');
+    for(const [width,height,mobile] of [[320,568,true],[390,844,true],[428,926,true],[600,800,true],[768,1024,true],[1366,768,false]]){
+      await screen(width,height,mobile);await fits(width,'Pesanan');
+      assert.equal(await evaluate(`(()=>{
+        const controls=Array.from(document.querySelectorAll('#records-filter input, #records-filter button'),node=>node.getBoundingClientRect());
+        return controls.every((a,i)=>a.left>=0&&a.right<=innerWidth&&controls.slice(i+1).every(b=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top));
+      })()`),true,`Filter Pesanan bertabrakan di ${width}px`);
+      if(width<=600)assert.equal(await evaluate(`(()=>{
+        const button=document.querySelector('[data-act=order-detail]').getBoundingClientRect();
+        return button.left>=0&&button.right<=innerWidth;
+      })()`),true,`Tombol Detail terpotong di ${width}px`);
+    }
+    await screen(390,844,true);await hit('[data-act=order-detail]');
+    await until('document.querySelector("#modal").textContent.includes("Kopi Uji Browser")');
+    await click('#modal [data-act=close]');
     await screen(320,568,true);
     await hit('[data-act=mobile-menu]');
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#modal .nav [data-id]"),node=>node.dataset.id)'),['overview','orders','reservations','stock','attendance','reports','settings']);
