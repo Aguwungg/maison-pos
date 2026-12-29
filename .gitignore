@@ -1,0 +1,17 @@
+node_modules/
+data/
+.android-build/
+.gradle/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.apk
+*.idsig
+*.p12
+*.jks
+*.keystore
+*.log
+.DS_Store

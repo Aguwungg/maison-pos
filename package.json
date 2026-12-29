@@ -1,0 +1,8 @@
+{
+  "name": "maison-pos",
+  "version": "0.1.4",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {"start": "node server.cjs", "demo": "node server.cjs --demo", "test": "node --test test/*.test.cjs", "test:workflow": "node --test test/workflow.http.cjs", "test:browser": "node test/workflow.browser.cjs"},
+  "engines": {"node": ">=22"}
+}
