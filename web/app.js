@@ -33,7 +33,7 @@
   const empty=(title,detail,icon='orders')=>`<div class="empty"><div class="empty-icon">${sv(icon)}</div><b>${title}</b>${detail?`<p>${detail}</p>`:''}</div>`;
   const pill=(value,style='')=>`<span class="pill ${style}">${html(value)}</span>`;
   const pageHead=(title,detail,extra='')=>`<header class="page-head"><div><h1>${title}</h1>${detail?`<p>${detail}</p>`:''}</div>${extra?`<div class="row wrap">${extra}</div>`:''}</header>`;
-  const table=(head,rows,detail='Belum ada data.')=>`<div class="table-wrap"><table><thead><tr>${head.map(label=>`<th>${label}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${head.length}">${empty(detail,'')}</td></tr>`}</tbody></table></div>`;
+  const table=(head,rows,detail='Belum ada data.')=>`<div class="table-wrap" tabindex="0"><table><thead><tr>${head.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${head.length}">${empty(detail,'')}</td></tr>`}</tbody></table></div>`;
   const metric=(label,value)=>`<div class="panel metric"><span class="muted small">${label}</span><span class="value">${value}</span></div>`;
   const nameOf=(id)=>state?.staff?.find(user=>user.id===id)?.name||state?.users?.find(user=>user.id===id)?.name||id;
   function currentRoles(){
@@ -63,6 +63,7 @@
   const formatDate=(time,options={dateStyle:'medium'})=>time?new Intl.DateTimeFormat('id-ID',{timeZone:info.timezone||'Asia/Jakarta',...options}).format(time):'—';
   const clock=(time)=>formatDate(time,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const deviceBridge=globalThis.MaisonDevice;
+  const compactCart=matchMedia('(max-width: 780px)');
   const deviceId=store('maison-device',null)||`dev-${id()}`;
   put('maison-device',deviceId);
   let info=store('maison-info',{}),token=store('maison-token',''),state=store('maison-state',null),online=true;
@@ -210,14 +211,21 @@
     } catch(error){errorBox.textContent=error.message;errorBox.classList.remove('hide');}
     finally{signingIn=false;buttons.forEach(button=>{button.disabled=false;});}
   }
+  function navLinks(usable){
+    return usable.map(([key,label,icon])=>`<button type="button" data-act="nav" data-id="${key}" class="${key===current?'active':''}" ${key===current?'aria-current="page"':''}>${sv(icon)}<span>${key==='settings'&&isOwner()?'Data outlet':label}</span></button>`).join('');
+  }
+  function accountButton(){
+    return `<button type="button" data-act="logout">${sv('logout')}<span>${info.demo?'Ganti akun':'Keluar'}</span></button>`;
+  }
   function renderApp(){
     if(!state||!token){renderLogin();return;}
     const user=state.user,usable=visibleTabs();
     if(!usable.some(tab=>tab[0]===current))current=usable[0]?.[0]||'attendance';
     app.removeAttribute('aria-busy');
-    app.innerHTML=`<div class="layout"><aside class="rail"><button type="button" class="brand" data-act="home" aria-label="Maison De L’Union">${brandLogo()}</button><nav class="nav" aria-label="Navigasi utama">${usable.map(([key,label,icon])=>`<button type="button" data-act="nav" data-id="${key}" class="${key===current?'active':''}" ${key===current?'aria-current="page"':''}>${sv(icon)}<span>${key==='settings'&&isOwner()?'Data outlet':label}</span></button>`).join('')}</nav><div class="rail-foot"><button type="button" data-act="logout">${sv('logout')}<span>${info.demo?'Ganti akun':'Keluar'}</span></button></div></aside>
-      <header class="topbar"><div class="row"><div class="logotype">Maison De L’Union</div><span class="separator"></span><span class="outlet">${info.demo?'Data demo':'Operasional outlet'}</span></div><div class="row"><span id="connection" class="live ${online?'':'off'}">${online?'Terhubung':'Mode draft lokal'}</span>${(canCash()||isOwner())&&!info.cloud?button('', 'printers',{icon:'printer',style:'icon-only',attrs:'aria-label="Antrean printer"'}):''}<button class="btn icon-only" data-act="notifications" type="button" aria-label="Notifikasi">${sv('bell','small-icon')}${state.notifications.length?'<span class="dot"></span>':''}</button><div class="avatar" aria-hidden="true">${html(user.name.split(' ').map(name=>name[0]).slice(0,2).join(''))}</div><div class="profile"><b>${html(user.name)}</b><small>${html(currentRoles().map(role=>roleLabels[role]).join(' · '))}</small></div></div></header>
-      <main class="main" id="page-main">${renderPage()}</main></div>`;
+    app.innerHTML=`<div class="layout"><aside class="rail"><button type="button" class="brand" data-act="home" aria-label="Maison De L’Union">${brandLogo()}</button><nav class="nav" aria-label="Navigasi utama">${navLinks(usable)}</nav><div class="rail-foot">${accountButton()}</div></aside>
+      <header class="topbar"><div class="row topbar-brand">${button('', 'mobile-menu',{icon:'menu',style:'icon-only mobile-menu-button',attrs:'aria-label="Menu navigasi" aria-haspopup="dialog"'})}<div class="topbar-title"><div class="logotype">Maison De L’Union</div>${info.demo?'<span class="demo-tag">Demo</span>':''}</div><span class="separator"></span><span class="outlet">${info.demo?'Data demo':'Operasional outlet'}</span></div><div class="row topbar-actions"><span id="connection" class="live ${online?'':'off'}">${online?'Terhubung':'Mode draft lokal'}</span>${(canCash()||isOwner())&&!info.cloud?button('', 'printers',{icon:'printer',style:'icon-only',attrs:'aria-label="Antrean printer"'}):''}<button class="btn icon-only" data-act="notifications" type="button" aria-label="Notifikasi">${sv('bell','small-icon')}${state.notifications.length?'<span class="dot"></span>':''}</button><div class="avatar" aria-hidden="true">${html(user.name.split(' ').map(name=>name[0]).slice(0,2).join(''))}</div><div class="profile"><b>${html(user.name)}</b><small>${html(currentRoles().map(role=>roleLabels[role]).join(' · '))}</small></div></div></header>
+      <main class="main" id="page-main" tabindex="-1">${renderPage()}</main></div>`;
+    syncCartPanel();
     if(current==='overview')loadOverview();
   }
   function renderPage(){
@@ -257,10 +265,10 @@
     if(!cart)restoreCart();
     const shift=openShift(),today=info.date?formatDate(Date.parse(`${info.date}T12:00:00Z`),{weekday:'long',day:'numeric',month:'long'}):'';
     return `<div class="pos-layout"><section class="catalog"><header class="page-head"><div><div class="eyebrow">${html(today)}</div><h1>Kasir</h1><p>Kirim pesanan dan catat pembayaran untuk laci bersama.</p></div><div class="row">${button(shift?'Laci terbuka':'Buka laci','shift',{icon:'wallet',style:shift?'':'gold'})}</div></header>
-      ${shift?'':'<div class="banner">Laci belum dibuka. Kamu tetap bisa membuat draft pesanan.</div>'}<div class="catalog-tools"><label class="search">${sv('search','small-icon')}<input id="catalog-search" type="search" placeholder="Cari nama menu atau SKU" value="${html(search)}" aria-label="Cari menu"></label>${button('<span>Pesanan aktif</span>','active-orders',{icon:'orders'})}</div>
+      ${shift?'':'<div class="banner">Laci belum dibuka. Kamu tetap bisa membuat draft pesanan.</div>'}<div class="catalog-tools"><label class="search">${sv('search','small-icon')}<input id="catalog-search" type="search" placeholder="Cari nama menu atau SKU" value="${html(search)}" aria-label="Cari menu"></label>${button('<span>Pesanan aktif</span>','active-orders',{icon:'orders',attrs:'aria-label="Pesanan aktif"'})}</div>
       <div class="chips">${['Semua',...new Set((state.products||[]).filter(item=>item.active).map(item=>item.category))].map(value=>`<button type="button" class="chip ${category===value?'selected':''}" data-act="category" data-id="${html(value)}">${html(value)}</button>`).join('')}</div>
-      <div id="product-results">${catalogResults()}</div></section><aside id="ticket" class="ticket ${cartOpen?'open':''}" aria-label="Pesanan saat ini">${ticketView()}</aside>
-      ${button(`Pesanan · ${sum(cart.lines.map(line=>line.qty))}`,'toggle-cart',{icon:'cart',style:'primary cart-mobile cart-float',attrs:'id="cart-float"'})}</div>`;
+      <div id="product-results">${catalogResults()}</div></section><aside id="ticket" class="ticket" aria-label="Pesanan saat ini">${ticketView()}</aside>
+      ${button(`Pesanan · ${sum(cart.lines.map(line=>line.qty))}`,'toggle-cart',{icon:'cart',style:'primary cart-mobile cart-float',attrs:'id="cart-float" aria-controls="ticket" aria-expanded="false"'})}</div>`;
   }
   function catalogResults(){
     const items=(state.products||[]).filter(item=>item.active&&(category==='Semua'||item.category===category)&&`${item.name} ${item.sku}`.toLocaleLowerCase('id-ID').includes(search.trim().toLocaleLowerCase('id-ID')));
@@ -275,9 +283,25 @@
       <div class="ticket-scroll">${cart.lines.length?`<ul class="ticket-list">${cart.lines.map((line,index)=>`<li class="ticket-item"><div><div class="name">${html(line.name)}${line.variant?` · ${html(line.variant)}`:''}</div><div class="note">${html(line.note||rp(line.price))}${line.note?` · ${rp(line.price)}`:''}</div><button type="button" class="link small" data-act="line-note" data-id="${index}">Catatan</button></div><div class="stack"><strong class="end small">${rp(line.price*line.qty)}</strong><div class="qty"><button type="button" aria-label="Kurangi ${html(line.name)}" data-act="qty" data-id="${index}" data-step="-1">−</button><span>${line.qty}</span><button type="button" aria-label="Tambah ${html(line.name)}" data-act="qty" data-id="${index}" data-step="1">+</button></div></div></li>`).join('')}</ul>`:empty('Belum ada item','Pilih menu untuk mulai membuat pesanan.','cart')}</div>
       <footer class="ticket-footer">${discountOptions.length?select('Diskon','order-discount',[['','Tanpa diskon'],...discountOptions.map(d=>[d.id,d.name])],cart.discountId):''}<div class="cost-lines"><div class="row between"><span>Subtotal</span><strong>${rp(values.subtotal)}</strong></div>${values.cut?`<div class="row between"><span>Diskon</span><strong>−${rp(values.cut)}</strong></div>`:''}${values.dp?`<div class="row between"><span>DP diterima</span><strong>−${rp(values.dp)}</strong></div>`:''}</div><div class="total-row final"><span>${values.dp?'Sisa tagihan':'Total'}</span><span>${rp(values.remaining)}</span></div><div class="split">${button('Kirim pesanan','send',{icon:'printer',attrs:!cart.lines.length||!openShift()||!online||sent?'disabled':''})}${button('Bayar','pay',{style:'primary',icon:'wallet',attrs:!cart.lines.length||!openShift()||!online?'disabled':''})}</div><p id="save-status" class="status-msg ${draftConflict?'error':''}">${html(lastStatus||(!online?'Draft tersimpan di perangkat':''))}</p></footer>`;
   }
+  function syncCartPanel(moveFocus=false){
+    const ticket=document.querySelector('#ticket');
+    if(!ticket)return;
+    const expanded=compactCart.matches&&cartOpen;
+    const floating=document.querySelector('#cart-float');
+    ticket.classList.toggle('open',expanded);
+    floating.setAttribute('aria-expanded',String(expanded));
+    for(const node of document.querySelectorAll('.catalog, .rail, .topbar'))node.inert=expanded;
+    if(moveFocus)(expanded?ticket.querySelector('[data-act="toggle-cart"]'):floating)?.focus({preventScroll:true});
+  }
+  compactCart.addEventListener('change',()=>syncCartPanel(cartOpen));
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&compactCart.matches&&cartOpen&&!modal.open&&document.querySelector('#ticket')){
+      cartOpen=false;syncCartPanel(true);
+    }
+  });
   function renderTicket(){
     const target=document.querySelector('#ticket');if(!target)return;const scroll=target.querySelector('.ticket-scroll')?.scrollTop||0;
-    target.classList.toggle('open',cartOpen);target.innerHTML=ticketView();target.querySelector('.ticket-scroll').scrollTop=scroll;
+    target.innerHTML=ticketView();target.querySelector('.ticket-scroll').scrollTop=scroll;
     const floating=document.querySelector('#cart-float');if(floating)floating.innerHTML=`${sv('cart','small-icon')}Pesanan · ${sum(cart.lines.map(line=>line.qty))}`;
   }
   function historyTools(kind){
@@ -375,7 +399,7 @@
     modalAttempt=new Map();
     returnFocus=document.activeElement;
     modal.classList.toggle('wide',Boolean(options.wide));
-    modalContent.innerHTML=`<div class="modal-inner"><header class="modal-head"><div><h2>${title}</h2>${options.detail?`<p>${options.detail}</p>`:''}</div>${button('','close',{icon:'close',style:'icon-only',attrs:'aria-label="Tutup dialog"'})}</header>${handler?`<form id="dialog-form">${body}<div class="modal-error hide" role="alert"></div><div class="modal-actions">${button('Kembali','close')}<button class="btn primary" type="submit">${options.submit||'Simpan'}</button></div></form>`:body}</div>`;
+    modalContent.innerHTML=`<div class="modal-inner"><header class="modal-head"><div><h2 id="dialog-title">${title}</h2>${options.detail?`<p>${options.detail}</p>`:''}</div>${button('','close',{icon:'close',style:'icon-only',attrs:'aria-label="Tutup dialog"'})}</header>${handler?`<form id="dialog-form">${body}<div class="modal-error hide" role="alert"></div><div class="modal-actions">${button('Kembali','close')}<button class="btn primary" type="submit">${options.submit||'Simpan'}</button></div></form>`:body}</div>`;
     modal.showModal();
     if(handler)modalContent.querySelector('form').addEventListener('submit',async(event)=>{
       event.preventDefault();if(submitting)return;submitting=true;
@@ -434,7 +458,9 @@
     showModal('Pembayaran',`<div class="total-row final"><span>Sisa tagihan</span><span>${rp(remaining)}</span></div>${dp?`<p class="small muted">DP sudah diterima ${rp(dp)}.</p>`:''}${labels.map((label,index)=>moneyField(label.toUpperCase(),label,index===0?remaining:0)).join('')}<div class="panel small" id="pay-diff">Jumlah pembayaran ${rp(remaining)}.</div>`,async form=>{
       const input={id:cart.id,version:cart.version,payments:labels.map(method=>({method,value:Number(form.get(method)||0)}))};
       const {value}=await act('order.pay',input,`pay-${cart.id}-${cart.version}-${draftFingerprint(input)}`);
-      cart=blankCart();lastStatus='';draftChanged=false;saveLocal();await refresh(false);renderApp();toast(`Pesanan #${value.number} lunas. Nota masuk antrean printer Kasir.`);
+      cart=blankCart();cartOpen=false;lastStatus='';draftChanged=false;saveLocal();await refresh(false);renderApp();
+      if(compactCart.matches)returnFocus=document.querySelector('#cart-float');
+      toast(`Pesanan #${value.number} lunas. Nota masuk antrean printer Kasir.`);
     },{submit:'Selesaikan pembayaran',detail:'Isi jumlah per metode setelah pembayaran diterima.'});
     const form=modalContent.querySelector('form');form.addEventListener('input',()=>{
       const data=new FormData(form),value=sum(labels.map(label=>Number(data.get(label)||0))),diff=remaining-value;
@@ -644,14 +670,19 @@
         case 'overview-orders':current='orders';renderApp();break;
         case 'overview-cashier':if(canCash()){current='pos';renderApp();}break;
         case 'overview-reports':current='reports';renderApp();if(!reportData&&online)await loadReport(...reportDates('today'));break;
-        case 'nav':current=key;renderApp();if(key==='reports'&&!reportData&&online)await loadReport(...reportDates('today'));break;
+        case 'mobile-menu':showModal('Menu',`<nav class="nav mobile-nav" aria-label="Navigasi utama">${navLinks(visibleTabs())}</nav><div class="mobile-nav">${accountButton()}</div>`);break;
+        case 'nav':
+          modal.close();current=key;cartOpen=false;renderApp();
+          window.scrollTo(0,0);document.querySelector('#page-main')?.focus({preventScroll:true});
+          if(key==='reports'&&!reportData&&online)await loadReport(...reportDates('today'));
+          break;
         case 'logout':await logout();break;
         case 'section':section=key;renderApp();break;
         case 'records-clear':delete histories[key];renderApp();break;
         case 'records-page':{const record=histories[key];if(record)await loadRecords(key,record.from,record.to,Number(node.dataset.offset));break;}
         case 'legacy-ops-setup':showModal('Aktivasi Admin Operasional',field('Kata sandi baru','password','password','','required minlength="10"'),async form=>{const result=await request('/api/setup-operations','POST',{password:form.get('password')});await refresh(false);renderApp();toast(`Akun ${result.username} sudah aktif.`);});break;
         case 'category':category=key;renderApp();break;
-        case 'toggle-cart':cartOpen=!cartOpen;document.querySelector('#ticket')?.classList.toggle('open',cartOpen);break;
+        case 'toggle-cart':cartOpen=!cartOpen;syncCartPanel(true);break;
         case 'new-order':await newOrder();break;
         case 'notifications':showModal('Notifikasi',state.notifications.length?`<ul class="notice-list">${state.notifications.map(notice=>`<li>${html(notice.text)}<br><span class="small muted">${formatDate(notice.ts,{dateStyle:'short',timeStyle:'short'})}</span></li>`).join('')}</ul>`:empty('Belum ada notifikasi','','bell'));break;
         case 'shift':cashDialog();break;

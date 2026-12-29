@@ -12,7 +12,7 @@ mkdir -p "$build_dir/classes" "$build_dir/dex" "$build_dir/apk" "$build_dir/asse
 rm -f "$build_dir/assets/web/mark.svg"
 cp "$source_dir"/web/{index.html,app.js,style.css,engine.js,maison-logo.jpg,manifest.webmanifest} "$build_dir/assets/web/"
 "$android_tools/aapt2" compile --dir "$source_dir/android/res" -o "$build_dir/resources.zip"
-"$android_tools/aapt2" link -I "$android_jar" --manifest "$source_dir/android/AndroidManifest.xml" -A "$build_dir/assets" --version-code 6 --version-name 0.1.5 -o "$build_dir/apk/base.apk" "$build_dir/resources.zip"
+"$android_tools/aapt2" link -I "$android_jar" --manifest "$source_dir/android/AndroidManifest.xml" -A "$build_dir/assets" --version-code 7 --version-name 0.1.6 -o "$build_dir/apk/base.apk" "$build_dir/resources.zip"
 find "$source_dir/android/src" -name '*.java' -print0 | xargs -0 javac --release 11 -cp "$android_jar" -d "$build_dir/classes"
 jar cf "$build_dir/classes.jar" -C "$build_dir/classes" .
 "$android_tools/d8" --min-api 26 --lib "$android_jar" --output "$build_dir/dex" "$build_dir/classes.jar"

@@ -57,9 +57,31 @@ async function workflow(){
       await until('document.querySelectorAll(".demo-account").length===5');await click(`[data-act=demo-login][data-id=${username}]`);await heading(title);
     };
     const namedRow=(name,action)=>evaluate(`Array.from(document.querySelectorAll('tbody tr')).find(row=>row.textContent.includes(${JSON.stringify(name)})).querySelector('[data-act=${action}]').click()`);
+    async function screen(width,height,mobile=false){
+      await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+      await cdp('Emulation.setTouchEmulationEnabled',{enabled:mobile});
+      await until(`window.innerWidth===${width}`);
+    }
+    async function fits(width,view){
+      const actual=await evaluate('document.documentElement.scrollWidth');
+      assert.ok(actual<=width,`${view} tidak muat di ${width}px (${actual}px)`);
+    }
+    async function hit(selector){
+      const point=await evaluate(`(()=>{
+        const node=document.querySelector(${JSON.stringify(selector)});
+        node.scrollIntoView({block:'center',inline:'nearest'});
+        const rect=node.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+        return {x,y,reachable:node.contains(document.elementFromPoint(x,y))};
+      })()`);
+      assert.ok(point.reachable,`${selector} tertutup elemen lain`);
+      await cdp('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});
+      await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
+    }
     await cdp('Runtime.enable');await cdp('Page.enable');
-    await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:920,deviceScaleFactor:1,mobile:false});
     await cdp('Page.navigate',{url:server.address});
+    await until('document.querySelectorAll(".demo-account").length===5');
+    await screen(320,568,true);await fits(320,'Pilihan akun');
+    await screen(1440,920);
     await role('operasional','Ringkasan outlet');
     await click('[data-act=nav][data-id=settings]');await click('[data-act=edit-product]');
     await set('[name=name]','Kopi Uji Browser');await set('[name=category]','Minuman');await set('[name=sku]','QA-BROWSER-COFFEE');
@@ -76,9 +98,14 @@ async function workflow(){
     await click('[data-act=logout]');await until('document.querySelectorAll(".demo-account").length===5');
     await click('.demo-manual summary');await set('#login [name=username]','kasir.browser');await set('#login [name=password]','BrowserWorkflow2026');await submit('#login');await heading('Kasir');
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".nav [data-id]"),node=>node.dataset.id)'),['pos','orders','reservations']);
-    await click('[data-act=shift]');await set('[name=opening]','300000');await submit();await closed();
-    await set('#order-table','7');await set('#catalog-search','Kopi Uji Browser');
-    await click('#product-results [data-act=product]');await click('#product-results [data-act=product]');
+    await screen(390,844,true);await fits(390,'Kasir');
+    await hit('[data-act=shift]');await set('[name=opening]','300000');await submit();await closed();
+    await set('#catalog-search','Kopi Uji Browser');
+    await hit('#product-results [data-act=product]');await hit('#product-results [data-act=product]');
+    await hit('#cart-float');
+    assert.equal(await evaluate('document.querySelector("#cart-float").getAttribute("aria-expanded")'),'true');
+    assert.equal(await evaluate('document.querySelector(".catalog").inert'),true);
+    await set('#order-table','7');
     const discount=await evaluate('Array.from(document.querySelectorAll(\'[name="order-discount"] option\')).find(n=>n.textContent==="Promo Alur Rp5.000").value');
     await set('[name="order-discount"]',discount,'change');
     await until('document.querySelector(".total-row.final").textContent.includes("55.000")');
@@ -86,13 +113,16 @@ async function workflow(){
     await click('[data-act=pay]');await until('document.querySelector("#modal h2")?.textContent==="Pembayaran"');
     await set('[name=Tunai]','20000');await set('[name=QRIS]','35000');await submit();await closed();
     await until('document.querySelector("#toast").textContent.includes("lunas")');
-    await click('[data-act=shift]');await click('[data-act=cash-expense]');
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("#ticket")).display'),'none');
+    assert.equal(await evaluate('document.querySelector(".catalog").inert'),false);
+    await hit('[data-act=shift]');await click('[data-act=cash-expense]');
     await set('[name=kind]','Galon');await set('[name=value]','12000');await set('[name=note]','Pembelian uji');await submit();await closed();
     await click('[data-act=shift]');await click('[data-act=cash-close]');
     await until('document.querySelector("#modal h2")?.textContent==="Tutup kasir"');
     await until('document.querySelector("#modal").textContent.includes("Rp308.000")');
     await set('[name=actual]','308000');await submit();await closed();
     await until('document.querySelector("#toast").textContent.includes("Selisih Rp0")');
+    await screen(1440,920);
     await set('#order-phone','081234567890');
     await evaluate(`(()=>{const original=window.fetch;window.fetch=(url,options)=>{
       if(!String(url).startsWith('/api/customer?'))return original(url,options);
@@ -115,6 +145,14 @@ async function workflow(){
     await click('[data-act=shift-detail]');
     await until('document.querySelector("#modal").textContent.includes("Galon")');
     assert.equal(await evaluate('Boolean(document.querySelector("#modal [data-act=cash-close]"))'),false);
+    await click('#modal [data-act=close]');
+    for(const [width,height,mobile] of [[320,568,true],[390,844,true],[844,390,true],[768,1024,true],[1024,768,true],[1366,768,false],[1920,1080,false]]){
+      await screen(width,height,mobile);await fits(width,'Laporan Owner');
+    }
+    await screen(320,568,true);
+    await hit('[data-act=mobile-menu]');
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#modal .nav [data-id]"),node=>node.dataset.id)'),['overview','orders','reservations','stock','attendance','reports','settings']);
+    await hit('#modal [data-id=settings]');await heading('Data outlet');await fits(320,'Data outlet');
     assert.deepEqual(errors,[]);
     console.log('Browser workflow passed: Ops made product, stock, discount and account; cashier sold and closed drawer; Owner verified Rp55,000 sales, Rp308,000 cash, Rp0 difference.');
   }finally{
