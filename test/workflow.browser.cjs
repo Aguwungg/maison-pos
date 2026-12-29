@@ -94,6 +94,7 @@ async function workflow(){
     await set('[name=actual]','308000');await submit();await closed();
     await until('document.querySelector("#toast").textContent.includes("Selisih Rp0")');
     await click('[data-act=logout]');await role('admin','Ringkasan outlet');
+    assert.equal(await evaluate('document.querySelector("#toast").textContent'), '');
     assert.equal(await evaluate('Boolean(document.querySelector(".nav [data-id=pos]"))'),false);
     await click('.nav [data-id=reports]');
     await until('document.querySelector(".main").textContent.includes("Kopi Uji Browser")');

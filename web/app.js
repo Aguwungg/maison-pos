@@ -86,7 +86,18 @@
     const content=await response.json().catch(()=>({error:'Respons layanan tidak valid.'}));
     if(!response.ok)throw Object.assign(Error(content.error||'Permintaan gagal.'),{status:response.status});return content;
   }
-  const act=(type,payload,op=`op-${id()}`)=>isOwner()?Promise.reject(Error('Akun Owner hanya dapat melihat catatan.')):request('/api/action','POST',{type,payload,op});
+  async function act(type,payload,op=`op-${id()}`){
+    if(isOwner())throw Error('Akun Owner hanya dapat melihat catatan.');
+    const session=token;
+    try {
+      const result=await request('/api/action','POST',{type,payload,op});
+      if(hasLoggedOut||session!==token)throw Object.assign(Error('Sesi sudah berganti.'),{sessionChanged:true});
+      return result;
+    } catch(error) {
+      if(hasLoggedOut||session!==token)error.sessionChanged=true;
+      throw error;
+    }
+  }
   async function refresh(render=true){
     if(!token||refreshing===token)return;
     const session=token,previous=online;refreshing=session;
@@ -140,17 +151,18 @@
   async function saveDraft(show){
     if(!cart||!draftChanged||(!cart.lines.length&&!cart.version)||!online||draftConflict)return;
     if(saveJob)return saveJob;
-    clearTimeout(saveTimer);const input=orderInput(),generation=editCounter;
+    clearTimeout(saveTimer);const input=orderInput(),generation=editCounter,session=token;
     saveJob=(async()=>{
       try {
         const {value}=await act('order.save',input,`draft-${input.id}-${input.version}-${draftFingerprint(input)}`);
-        if(cart.id===input.id){cart.version=value.version;cart.number=value.number;cart.sentLines=value.sentLines;cart.status=value.status;if(editCounter===generation)draftChanged=false;saveLocal();setStatus('Draft tersimpan');}
+        if(cart?.id===input.id){cart.version=value.version;cart.number=value.number;cart.sentLines=value.sentLines;cart.status=value.status;if(editCounter===generation)draftChanged=false;saveLocal();setStatus('Draft tersimpan');}
       } catch(error) {
+        if(error.sessionChanged)return;
         if(error.status===409){draftConflict=true;setStatus('Ada perubahan dari tablet lain. Tinjau versi terbaru.',true);renderTicket();}
         else if(error.status===503){online=false;setLive();setStatus('Draft tersimpan di perangkat',false);}
         else setStatus(error.message,true);
         if(show)throw error;
-      } finally {saveJob=null;if(editCounter!==generation&&!draftConflict&&draftChanged)scheduleSave();}
+      } finally {if(token===session){saveJob=null;if(editCounter!==generation&&!draftConflict&&draftChanged)scheduleSave();}}
     })();return saveJob;
   }
   function draftFingerprint(input){let hash=0;for(const char of JSON.stringify(input))hash=(Math.imul(31,hash)+char.charCodeAt(0))|0;return (hash>>>0).toString(36);}
@@ -167,8 +179,15 @@
     return shape(cart.lines)!==shape(cart.sentLines||[]);
   }
   async function logout(ping=true){
-    hasLoggedOut=true;if(ping&&online)try{await request('/api/logout','POST',{});}catch{}
-    token='';state=null;cart=null;overviewData=null;reportData=null;for(const key of Object.keys(histories))delete histories[key];clearTimeout(saveTimer);localStorage.removeItem('maison-token');localStorage.removeItem('maison-state');modal.close();renderLogin();
+    hasLoggedOut=true;
+    const revoke=ping&&online&&token?request('/api/logout','POST',{}).catch(()=>{}):null;
+    token='';state=null;cart=null;overviewData=null;reportData=null;
+    saveJob=null;draftChanged=false;draftConflict=false;lastStatus='';cartOpen=false;search='';category='Semua';
+    for(const key of Object.keys(histories))delete histories[key];
+    clearTimeout(saveTimer);clearTimeout(toastTimer);
+    const notice=document.querySelector('#toast');notice.textContent='';notice.className='';
+    localStorage.removeItem('maison-token');localStorage.removeItem('maison-state');modal.close();renderLogin();
+    await revoke;
   }
   function renderLogin(){
     const setup=info.setup&&!info.cloud&&Boolean(deviceBridge),demo=Boolean(info.demo);
@@ -367,7 +386,7 @@
       const form=event.currentTarget,warning=form.querySelector('.modal-error'),submit=form.querySelector('button[type=submit]');
       warning.classList.add('hide');submit.disabled=true;
       try {await handler(new FormData(form));if(form.isConnected&&!options.keep)modal.close();}
-      catch(error){if(form.isConnected){warning.textContent=error.message;warning.classList.remove('hide');}else toast(error.message,true);}
+      catch(error){if(!error.sessionChanged){if(form.isConnected){warning.textContent=error.message;warning.classList.remove('hide');}else toast(error.message,true);}}
       finally {submitting=false;submit.disabled=false;}
     });
   }
@@ -546,7 +565,11 @@
     const blob=new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob);
     const link=document.createElement('a');link.href=url;link.download=`maison-${reportData.from}-${reportData.to}.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
-  async function loadReport(from,to){reportData=await request(`/api/report?${new URLSearchParams({from,to})}`);renderApp();}
+  async function loadReport(from,to){
+    const session=token,result=await request(`/api/report?${new URLSearchParams({from,to})}`);
+    if(hasLoggedOut||token!==session)return;
+    reportData=result;renderApp();
+  }
   const printPromises=new Map();
   globalThis.maisonPrintResult=(id,result)=>{const handler=printPromises.get(id);if(handler){printPromises.delete(id);handler(result);}};
   function nativePrint(job,device){
@@ -561,7 +584,7 @@
   function nativeMode(){try{return JSON.parse(deviceBridge.mode());}catch{return {};}}
   async function sendToPrinters(){
     if(!deviceBridge||printBusy||!online||nativeMode().role!=='primary'||!canCash())return;
-    const map=mappings(),jobs=[...(state.tickets||[])].reverse().filter(job=>job.status==='queued'&&map[job.destination]);
+    const session=token,map=mappings(),jobs=[...(state.tickets||[])].reverse().filter(job=>job.status==='queued'&&map[job.destination]);
     if(!jobs.length)return;
     printBusy=true;
     try {
@@ -570,10 +593,11 @@
         try{claimed=(await act('ticket.claim',{id:job.id,device:deviceId})).value;}
         catch(error){if(error.status===409)continue;throw error;}
         const result=await nativePrint(claimed,map[job.destination]);
+        if(hasLoggedOut||session!==token)break;
         await act('ticket.finish',{id:claimed.id,device:deviceId,status:result.status,error:result.error});
         if(result.status!=='printed')toast(`Periksa printer ${station[job.destination]} di antrean cetak.`,true);
       }
-    }catch(error){toast(error.message,true);}finally{printBusy=false;}
+    }catch(error){if(!error.sessionChanged)toast(error.message,true);}finally{printBusy=false;}
   }
   function printersDialog(){
     const priority=(job)=>['queued','sending','failed','unknown'].includes(job.status)?0:1;
@@ -743,7 +767,7 @@
           break;
         }
       }
-    }catch(error){toast(error.message,true);}
+    }catch(error){if(!error.sessionChanged)toast(error.message,true);}
   });
   async function start(){
     try{info=await request('/api/info');put('maison-info',info);}
