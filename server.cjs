@@ -1,10 +1,11 @@
 'use strict';
 const http = require('node:http');
-const { pbkdf2Sync, randomBytes, timingSafeEqual } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const engine = require('./web/engine.js');
+const security=require('./lib/security.cjs');
+const {sendReplica}=require('./lib/replica-client.cjs');
 const demo = process.argv.includes('--demo');
 const cloud = process.argv.includes('--cloud');
 const host = process.env.MAISON_HOST || '127.0.0.1';
@@ -12,11 +13,6 @@ const port = Number(process.env.MAISON_PORT || 4173);
 const web = path.join(__dirname, 'web');
 const storage = process.env.MAISON_DATA || path.join(__dirname,'data',demo?'demo.sqlite':'maison.sqlite');
 const config = {demo,cloud,syncKey:process.env.MAISON_SYNC_KEY,source:process.env.MAISON_SOURCE,portal:process.env.MAISON_PORTAL || ''};
-const security = {
-  random:()=>randomBytes(16).toString('hex'),
-  hash:(password,salt)=>pbkdf2Sync(password,salt,210000,32,'sha256').toString('hex'),
-  equal:(a,b)=>typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b)),
-};
 fs.mkdirSync(path.dirname(storage), {recursive:true,mode:0o700});
 const database = new DatabaseSync(storage);
 fs.chmodSync(storage,0o600);
@@ -55,16 +51,16 @@ async function readBody(req,max) {
   }
   return size?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
+let lastPushed=-1,syncing=false;
 async function syncUpstream() {
-  if(!config.syncKey||!config.portal||cloud||state.revision===lastPushed)return;
-  const url=new URL('/api/replica',config.portal);
-  if(url.protocol!=='https:'&&url.hostname!=='localhost'&&url.hostname!=='127.0.0.1')throw Error('Gunakan HTTPS untuk portal cloud.');
-  const target=engine.serverRequest(state,{method:'GET',path:'/api/replica',sync:config.syncKey},security,config);
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Maison-Sync':config.syncKey},body:JSON.stringify(target.body),signal:AbortSignal.timeout(8000)});
-  if(!response.ok)throw Error(`Sinkronisasi ${response.status}`);
-  lastPushed=target.body.revision;
+  if(syncing||!config.syncKey||!config.portal||cloud||state.revision===lastPushed)return;
+  syncing=true;
+  try {
+    const target=engine.serverRequest(state,{method:'GET',path:'/api/replica',sync:config.syncKey},security,config);
+    await sendReplica(config.portal,config.syncKey,target.body);
+    lastPushed=target.body.revision;
+  } finally {syncing=false;}
 }
-let lastPushed=-1;
 if(config.portal&&config.syncKey&&!cloud) setInterval(()=>{syncUpstream().catch(error=>console.error(error.message));},15000).unref();
 const server=http.createServer(async(req,res)=>{
   try {

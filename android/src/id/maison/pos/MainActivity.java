@@ -169,21 +169,57 @@ public final class MainActivity extends Activity {
         }
     }
     private static JSONObject unavailable() throws Exception{return new JSONObject().put("status",503).put("body",new JSONObject().put("error","Pusat kasir sedang mulai. Coba lagi sebentar."));}
-    private void pushSnapshot(){
-        if(!isPrimary()||!portal().startsWith("https://")||syncKey().length()<24)return;
-        HttpURLConnection connection=null;
+    private HttpURLConnection portalConnection(URL address) throws Exception {
+        HttpURLConnection connection=(HttpURLConnection)address.openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(3500);
+        connection.setReadTimeout(10000);
+        return connection;
+    }
+    private void sendSnapshotPart(URL address,String key,byte[] body,int offset,int length,String type) throws Exception {
+        HttpURLConnection connection=portalConnection(address);
         try {
-            JSONObject request=new JSONObject().put("method","GET").put("path","/api/replica").put("sync",syncKey());
+            connection.setRequestMethod("POST");connection.setDoOutput(true);
+            connection.setRequestProperty("X-Maison-Sync",key);connection.setRequestProperty("Content-Type",type);
+            connection.setFixedLengthStreamingMode(length);
+            try(OutputStream output=connection.getOutputStream()){output.write(body,offset,length);}
+            int status=connection.getResponseCode();
+            if(status!=200)throw new java.io.IOException("Portal sync HTTP "+status);
+        }finally{connection.disconnect();}
+    }
+    private int portalPartSize(URL base) throws Exception {
+        HttpURLConnection connection=portalConnection(new URL(base,"/api/info"));
+        try {
+            int status=connection.getResponseCode();
+            if(status!=200)throw new java.io.IOException("Portal config HTTP "+status);
+            try(InputStream input=connection.getInputStream()){
+                return new JSONObject(new String(LocalHttp.readLimited(input,16384),StandardCharsets.UTF_8)).optInt("replicaPartBytes",0);
+            }
+        }finally{connection.disconnect();}
+    }
+    private void pushSnapshot(){
+        String target=portal(),key=syncKey();
+        if(!isPrimary()||!target.startsWith("https://")||key.length()<24)return;
+        try {
+            JSONObject request=new JSONObject().put("method","GET").put("path","/api/replica").put("sync",key);
             JSONObject export=engineRequest(request,true).optJSONObject("body");
             if(export==null||!export.has("revision")||export.getLong("revision")==pushed)return;
-            URL url=new URL(new URL(portal()),"/api/replica");
-            connection=(HttpURLConnection)url.openConnection();connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(3500);connection.setReadTimeout(7500);
-            connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setRequestProperty("X-Maison-Sync",syncKey());connection.setRequestProperty("Content-Type","application/json");
-            byte[] body=export.toString().getBytes(StandardCharsets.UTF_8);connection.setFixedLengthStreamingMode(body.length);
-            try(OutputStream output=connection.getOutputStream()){output.write(body);}
-            if(connection.getResponseCode()==200)pushed=export.getLong("revision");
-        }catch(Exception exception){android.util.Log.i("Maison","Cloud sync pending");}
-        finally{if(connection!=null)connection.disconnect();}
+            byte[] body=export.toString().getBytes(StandardCharsets.UTF_8);
+            URL base=new URL(target);
+            int size=body.length>4000000?portalPartSize(base):0;
+            if(size>0&&size<=1024*1024){
+                String id=hex(MessageDigest.getInstance("SHA-256").digest(body));
+                int total=(body.length+size-1)/size;
+                if(total>32)throw new java.io.IOException("Snapshot exceeds portal size limit");
+                String upload="/api/replica-upload?id="+id+"&total="+total;
+                for(int part=0;part<total;part++){
+                    int offset=part*size;
+                    sendSnapshotPart(new URL(base,upload+"&step=part&part="+part),key,body,offset,Math.min(size,body.length-offset),"application/octet-stream");
+                }
+                sendSnapshotPart(new URL(base,upload+"&step=commit"),key,new byte[0],0,0,"application/octet-stream");
+            }else sendSnapshotPart(new URL(base,"/api/replica"),key,body,0,body.length,"application/json");
+            if(target.equals(portal())&&key.equals(syncKey()))pushed=export.getLong("revision");
+        }catch(Exception exception){android.util.Log.i("Maison","Cloud sync pending: "+exception.getClass().getSimpleName());}
     }
     private String lanAddress(){
         try {

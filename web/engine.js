@@ -616,7 +616,8 @@
           const replica=Object.fromEntries(replicaFields.map(field=>[field,original[field]]));
           return {status:200,body:{source:config.source||'maison-register',revision:original.revision,replica,audit:original.audit,notices:original.notices.filter(note=>['cashier','stock'].includes(note.type))}};
         }
-        assert(method==='POST'&&config.cloud&&b.replica&&Number.isSafeInteger(b.revision),'Format sinkronisasi tidak valid.');
+        assert(method==='POST'&&config.cloud&&b.replica&&Number.isSafeInteger(b.revision)&&b.revision>=0&&refPattern.test(b.source||''),'Format sinkronisasi tidak valid.');
+        assert(b.replica.settings&&typeof b.replica.settings.timezone==='string'&&replicaFields.filter(field=>field!=='settings').every(field=>Array.isArray(b.replica[field]))&&[b.audit,b.notices].every(field=>field===undefined||Array.isArray(field)),'Isi snapshot sinkronisasi tidak lengkap.');
         assert(!original.replicaSource||b.source===original.replicaSource,'Sumber kasir berbeda dari yang sudah terhubung.',409);
         if(original.replicaRevision!==undefined&&b.revision<=original.replicaRevision) return {status:200,body:{revision:original.replicaRevision}};
         const data=copy(original);

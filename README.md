@@ -5,7 +5,7 @@ Versi pilot untuk satu outlet Maison. Paket ini berisi aplikasi kasir Android, p
 ## Coba versi demo
 
 1. Ekstrak arsip dan buka Terminal di folder `maison-app`.
-2. Jalankan `npm run demo` dengan Node.js 22 atau lebih baru. Proyek ini tidak memiliki dependensi npm eksternal.
+2. Jalankan `npm run demo` dengan Node.js 22 atau lebih baru. Demo lokal memakai SQLite bawaan Node.js. Paket npm diperlukan untuk deployment Vercel.
 3. Buka [demo lokal](http://127.0.0.1:4173). Pilih **Owner**, **Admin Operasional**, **Kasir**, **Inventori**, atau **Crew** untuk langsung masuk. Tekan **Ganti akun** untuk mencoba peran lain. Jika ingin masuk manual, akun demonya adalah `admin`, `operasional`, `kasir`, `stok`, dan `crew`, dengan kata sandi demo `MaisonDemo2026`.
 4. Buka menu Kasir, buka laci, masukkan minuman, makanan, dan pizza, lalu kirim pesanan. Lihat antrean printer, bayar menggunakan dua metode, dan periksa laporan. Kamera bisa diuji dari akun `crew` pada hari saat data demo dibuat.
 
@@ -44,7 +44,20 @@ Portal berada di internet, tetapi pengiriman dari tablet kedua ke tablet utama m
 - Pasang Node.js 22 atau lebih baru pada host yang akan menjalankan portal. Simpan `MAISON_DATA` di penyimpanan persisten, lalu jalankan `node server.cjs --cloud` di belakang reverse proxy HTTPS. Proses mendengarkan pada `127.0.0.1:4173` secara default. Ubah `MAISON_PORT` jika perlu. Set `MAISON_SYNC_KEY` dengan rahasia unik minimal 24 karakter pada lingkungan server. Di tablet utama masukkan alamat HTTPS portal dan kunci yang sama pada **Atur koneksi tablet**. Jangan bagikan kunci kepada crew.
 - Akun dibuat dari tablet utama. Sinkronisasi membawa akun, produk, stok, transaksi kasir, dan laporan ke portal. Jadwal dan foto yang dibuat di portal tetap tersimpan di portal. Satu tablet utama menjadi sumber data kasir untuk outlet ini. Simpan cadangan data outlet dan portal sebelum migrasi perangkat.
 - Gunakan satu minggu uji coba foto sebelum menonaktifkan mesin sidik jari. Foto hanya diperlihatkan kepada Owner dan Admin Operasional. Tentukan masa simpan foto dan prosedur penghapusan sebelum pemakaian penuh. Pengingat absensi tampil di dalam aplikasi. Pilot belum mengirim push saat portal tertutup.
-- Portal belum di-host dalam paket ini. URL hosting, penyiapan perangkat, serta uji fisik dilakukan sebelum mulai dipakai outlet.
+- Portal bisa di-host di Vercel dengan langkah di bawah. Penyiapan perangkat dan uji fisik dilakukan sebelum mulai dipakai outlet.
+
+## Hosting di Vercel
+
+Vercel menyediakan portal online untuk absensi HP, pengelolaan jadwal, dan laporan. Tablet utama tetap menangani POS, stok, dan printer di outlet. Prototype daring juga tersedia sebagai mode terpisah dengan data contoh. Pada Vercel, akun, foto, dan catatan portal tersimpan di PostgreSQL. Instalasi lokal tetap memakai SQLite, dan APK tetap menyimpan data kasir di perangkat.
+
+1. Push commit terbaru ke branch `main`. Di halaman **New Project**, pertahankan **Root Directory** sebagai `./`, pilih **Other** pada **Application Preset**, dan biarkan **Build and Output Settings** mengikuti `vercel.json`. Build menerbitkan folder `dist` dan handler `api/maison.mjs`.
+2. Hubungkan database PostgreSQL seperti **Neon** melalui Vercel Marketplace. Pastikan `DATABASE_URL` tersedia untuk environment **Production**. Jika proyek Vercel belum ada saat memasang integrasi, deploy awal untuk membuat proyek, hubungkan database, lalu redeploy. Jika sudah memiliki Neon, URL koneksi pooled bisa dimasukkan langsung melalui **Environment Variables**.
+3. Pilih mode memakai `MAISON_VERCEL_MODE`. Untuk prototype dengan akun contoh, masukkan `demo` dan gunakan database demo. Untuk pemakaian Maison, masukkan `portal` dan isi `MAISON_SYNC_KEY` dengan nilai acak minimal 24 karakter. `openssl rand -hex 32` dapat membuat nilai tersebut di Terminal. Simpan koneksi database dan kunci sebagai variabel lingkungan Vercel. Masukkan nilai kunci yang sama pada **Atur koneksi tablet** di tablet utama bersama URL Production HTTPS. Mode portal menunggu sinkronisasi pertama dari tablet utama untuk menerima akun, menu, transaksi, dan stok asli.
+4. Tekan **Deploy** atau **Redeploy** setelah variabel tersimpan. Buka URL Production yang diberikan Vercel. Tambahkan akun crew di tablet utama dan periksa login, selfie, serta laporan dari portal setelah sinkronisasi. Gunakan APK v0.1.5 atau yang lebih baru untuk mengirim snapshot besar dalam potongan.
+
+Mode demo menggunakan tombol masuk dengan akun contoh. Pisahkan dari database operasional sebelum membagikan URL. Vercel membatasi paket Hobby untuk penggunaan personal atau nonkomersial. Gunakan paket yang mendukung penggunaan komersial untuk operasional Maison. [Aturan paket Hobby](https://vercel.com/legal/terms) · [Hubungkan PostgreSQL di Vercel](https://vercel.com/docs/marketplace-storage) · [Pengaturan build](https://vercel.com/docs/builds/configure-a-build)
+
+Jika Vercel menolak commit karena identitas author, gunakan email Git yang terhubung dengan akun GitHub dan Vercel kamu. [Panduan Git author Vercel](https://vercel.com/docs/deployments/troubleshoot-project-collaboration)
 
 ## Pengujian dan penanganan gangguan
 
@@ -52,6 +65,7 @@ Portal berada di internet, tetapi pengiriman dari tablet kedua ke tablet utama m
 | --- | --- |
 | `npm test` | 18 skenario aturan bisnis dan hak akses. Termasuk stok terakhir, bentrokan draft, laci, refund, pembayaran berulang, antrean cetak, absensi, dan sinkronisasi. |
 | `npm run test:workflow` | Menjalankan server lokal dengan database SQLite sementara. Menguji dari input admin sampai laporan Owner, lalu membaca laporan lagi setelah server restart. |
+| `npm run test:vercel` | Menguji mode demo dan portal lewat PostgreSQL. Jalankan dengan `MAISON_TEST_DATABASE_URL` yang menunjuk ke database uji. |
 | `npm run test:browser` | Menguji alur yang sama lewat layar browser dengan akun terpisah. Butuh Google Chrome. Set `MAISON_CHROME` bila lokasi binarinya berbeda. Opsional, isi `MAISON_SCREENSHOT` dengan jalur untuk menyimpan bukti laporan. |
 
 - Saat pesanan dikirim, stok produk ditahan untuk pesanan itu. Pembayaran mengurangi stok fisik dan pembatalan melepas tahanan. Stok yang masih ditahan terlihat di Inventori. Jika stok fisik perlu dikoreksi, selesaikan atau batalkan pesanan yang menahan stok sebelum mencatat stok keluar.
