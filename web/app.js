@@ -80,24 +80,20 @@
   function toast(message,error=false){const box=document.querySelector('#toast');box.textContent=message;box.className=error?'shown error':'shown';clearTimeout(toastTimer);toastTimer=setTimeout(()=>{box.className='';},4000);}
   function setStatus(message,error=false){lastStatus=message;const node=document.querySelector('#save-status');if(node){node.textContent=message;node.classList.toggle('error',error);}}
   async function request(path,method='GET',body){
+    const session=token;
+    const checkSession=()=>{
+      if(session&&path!=='/api/login'&&path!=='/api/logout'&&(hasLoggedOut||session!==token)) {
+        throw Object.assign(Error('Sesi sudah berganti.'),{sessionChanged:true});
+      }
+    };
     let response;
-    try {response=await fetch(path,{method,headers:{...(token?{Authorization:`Bearer ${token}`} : {}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(6500),cache:'no-store'});}
-    catch {throw Object.assign(Error('Koneksi ke pusat kasir terputus.'),{status:503});}
+    try {response=await fetch(path,{method,headers:{...(session?{Authorization:`Bearer ${session}`} : {}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(6500),cache:'no-store'});}
+    catch {checkSession();throw Object.assign(Error('Koneksi ke pusat kasir terputus.'),{status:503});}
     const content=await response.json().catch(()=>({error:'Respons layanan tidak valid.'}));
+    checkSession();
     if(!response.ok)throw Object.assign(Error(content.error||'Permintaan gagal.'),{status:response.status});return content;
   }
-  async function act(type,payload,op=`op-${id()}`){
-    if(isOwner())throw Error('Akun Owner hanya dapat melihat catatan.');
-    const session=token;
-    try {
-      const result=await request('/api/action','POST',{type,payload,op});
-      if(hasLoggedOut||session!==token)throw Object.assign(Error('Sesi sudah berganti.'),{sessionChanged:true});
-      return result;
-    } catch(error) {
-      if(hasLoggedOut||session!==token)error.sessionChanged=true;
-      throw error;
-    }
-  }
+  const act=(type,payload,op=`op-${id()}`)=>isOwner()?Promise.reject(Error('Akun Owner hanya dapat melihat catatan.')):request('/api/action','POST',{type,payload,op});
   async function refresh(render=true){
     if(!token||refreshing===token)return;
     const session=token,previous=online;refreshing=session;
@@ -630,7 +626,7 @@
   app.addEventListener('submit',event=>{
     if(!['report-filter','records-filter'].includes(event.target.id))return;event.preventDefault();const form=new FormData(event.target);
     const load=event.target.id==='records-filter'?loadRecords(event.target.dataset.kind,form.get('from'),form.get('to')):loadReport(form.get('from'),form.get('to'));
-    load.catch(error=>toast(error.message,true));
+    load.catch(error=>{if(!error.sessionChanged)toast(error.message,true);});
   });
   document.addEventListener('click',async(event)=>{
     const node=event.target.closest('[data-act]');if(!node||node.disabled)return;

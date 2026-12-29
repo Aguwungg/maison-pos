@@ -93,7 +93,15 @@ async function workflow(){
     await until('document.querySelector("#modal").textContent.includes("Rp308.000")');
     await set('[name=actual]','308000');await submit();await closed();
     await until('document.querySelector("#toast").textContent.includes("Selisih Rp0")');
+    await set('#order-phone','081234567890');
+    await evaluate(`(()=>{const original=window.fetch;window.fetch=(url,options)=>{
+      if(!String(url).startsWith('/api/customer?'))return original(url,options);
+      window.fetch=original;
+      return new Promise(resolve=>setTimeout(()=>resolve(new Response(JSON.stringify({visits:1,name:'Respons sesi lama'}))),700));
+    };})()`);
+    await click('[data-act=find-customer]');
     await click('[data-act=logout]');await role('admin','Ringkasan outlet');
+    await pause(900);
     assert.equal(await evaluate('document.querySelector("#toast").textContent'), '');
     assert.equal(await evaluate('Boolean(document.querySelector(".nav [data-id=pos]"))'),false);
     await click('.nav [data-id=reports]');
