@@ -1,5 +1,5 @@
 'use strict';
-const cacheName='maison-shell-4';
+const cacheName='maison-shell-5';
 const assets=['/','/app.js','/style.css','/maison-logo.jpg','/manifest.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==cacheName&&key.startsWith('maison-shell-')).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));

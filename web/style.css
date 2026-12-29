@@ -39,7 +39,7 @@ label.field{display:grid;gap:5px;font-size:12px;font-weight:650;color:#60433d}.f
 .ticket-item .name,.metric .value{overflow-wrap:anywhere}
 .modal-inner,.modal-inner form{grid-template-columns:minmax(0,1fr)}
 .field-row,.ticket-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-.field{min-width:0}
+.field{min-width:0;grid-template-columns:minmax(0,1fr)}
 .mobile-nav button{
   display:flex;align-items:center;gap:12px;width:100%;min-height:46px;
   border:1px solid var(--line);border-radius:10px;background:var(--paper);
@@ -98,7 +98,10 @@ label.field{display:grid;gap:5px;font-size:12px;font-weight:650;color:#60433d}.f
 
 .date-toolbar{align-items:end}
 .date-toolbar .field{max-inline-size:100%;min-inline-size:0}
-input:is([type=date],[type=time]){display:block;min-inline-size:0;max-inline-size:100%}
+input:is([type=date],[type=time]){
+  display:block;-webkit-appearance:none;appearance:none;box-sizing:border-box;
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;
+}
 input:is([type=date],[type=time])::-webkit-date-and-time-value{min-width:0;text-align:start}
 .card-label{display:none}
 
